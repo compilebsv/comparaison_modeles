@@ -147,6 +147,18 @@ const REGION_LABELS: Record<string, string> = {
 };
 const regionLabel = (r: string): string => REGION_LABELS[r] ?? r;
 
+// ─── Région affichée ─────────────────────────────────────────────────────────
+// Par défaut, seule la Nouvelle-Aquitaine (33) est affichée et il n'y a plus de
+// sélecteur de région. Les données de Charentes restent dans riskData.json :
+// une autre région reste accessible par un lien explicite (?region=16, ou
+// ?commune=<une commune de Charentes>), pour ne casser aucune intégration existante.
+const REGION_PAR_DEFAUT = "33";
+const URL_PARAMS = new URLSearchParams(window.location.search);
+const COMMUNE_URL = LOCATIONS.find(l => l.name === URL_PARAMS.get("commune"));
+const REGION_DEMANDEE = URL_PARAMS.get("region") ?? COMMUNE_URL?.region ?? REGION_PAR_DEFAUT;
+const REGION_AFFICHEE = LOCATIONS.some(l => l.region === REGION_DEMANDEE) ? REGION_DEMANDEE : REGION_PAR_DEFAUT;
+const LOCATIONS_AFFICHEES = LOCATIONS.filter(l => l.region === REGION_AFFICHEE);
+
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
 function RiskCell({ level, showLabel = false, isToday = false }: { level?: number; showLabel?: boolean; isToday?: boolean }) {
@@ -769,38 +781,13 @@ const boxW = 130;
 export default function App() {
   const [activeModels, setActiveModels] = useState<Set<string>>(new Set(MODELS.map(m => m.id)));
   const [hypothesis, setHypothesis] = useState<"h1" | "h2" | "h3">("h2");
-  const [location, setLocation] = useState(() => {
-    const params = new URLSearchParams(window.location.search);
-    const region = params.get("region");
-    if (region) {
-      const regionLocs = LOCATIONS.filter(l => l.region === region);
-      if (regionLocs.length > 0) return regionLocs[0];
-    }
-    const commune = params.get("commune");
-    if (commune) {
-      const loc = LOCATIONS.find(l => l.name === commune);
-      if (loc) return loc;
-    }
-    return LOCATIONS[0];
-  });
+  // Commune de départ : celle du lien (?commune=) si elle est dans la région affichée,
+  // sinon la première commune de la région affichée.
+  const [location, setLocation] = useState(() =>
+    COMMUNE_URL && COMMUNE_URL.region === REGION_AFFICHEE ? COMMUNE_URL : LOCATIONS_AFFICHEES[0],
+  );
   const [locationOpen, setLocationOpen] = useState(false);
-  const [regionOpen, setRegionOpen] = useState(false);
-  const SORTED_REGIONS = [...new Set(LOCATIONS.map(l => l.region).filter(Boolean))].sort((a, b) => Number(a) - Number(b));
-  const urlParams = new URLSearchParams(window.location.search);
-  const urlRegion = urlParams.get("region");
-  const [regionFilter, setRegionFilter] = useState<string | null>(() => {
-    if (urlRegion) return urlRegion;
-    const commune = urlParams.get("commune");
-    if (commune) {
-      const loc = LOCATIONS.find(l => l.name === commune);
-      if (loc) return loc.region;
-    }
-    return SORTED_REGIONS[0] ?? null;
-  });
-  const regionLocked = urlRegion !== null;
-  const filteredLocations = regionFilter
-    ? LOCATIONS.filter(l => l.region === regionFilter)
-    : LOCATIONS;
+  const filteredLocations = LOCATIONS_AFFICHEES;
 
   const [pastDays, setPastDays] = useState(21);
   const [futureDays, setFutureDays] = useState(14);
@@ -932,7 +919,7 @@ export default function App() {
               className="text-xl font-semibold tracking-tight leading-none"
               style={{ fontFamily: "var(--font-display)", color: "#1c2b1c" }}
             >
-              Comparaison des modèles
+              Niveau de contamination
             </h1>
           </div>
         </div>
@@ -975,31 +962,7 @@ export default function App() {
           )}
         </div>
 
-        {/* Region filter - hidden when locked via URL ?region= */}
-        {!regionLocked && (
-          <div className="relative" onClick={e => e.stopPropagation()}>
-            <button
-              onClick={() => setRegionOpen(v => !v)}
-              className="flex items-center gap-2 border border-border rounded-md px-3 py-1.5 text-sm bg-background hover:border-primary/50 transition-colors"
-            >
-              <span className="font-medium">{regionFilter ? regionLabel(regionFilter) : 'Région'}</span>
-              <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
-            </button>
-            {regionOpen && (
-              <div className="absolute top-full left-0 mt-1 z-30 bg-card border border-border rounded-lg shadow-xl min-w-32 py-1 max-h-64 overflow-y-auto">
-                {SORTED_REGIONS.map(r => (
-                  <button
-                    key={r}
-                    onClick={() => { setRegionFilter(r); setRegionOpen(false); }}
-                    className={"w-full text-left px-4 py-2 text-sm hover:bg-secondary transition-colors " + (regionFilter === r ? 'text-primary font-semibold' : '')}
-                  >
-                    <span>{regionLabel(r)}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
+        {/* Région : plus de sélecteur, une seule région affichée (voir REGION_PAR_DEFAUT) */}
 
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-xs text-muted-foreground mr-1">Modèles :</span>
@@ -1069,7 +1032,7 @@ export default function App() {
 
 {/* ── Risk legend ── */}
        <div className="px-6 py-2.5 border-b border-border bg-background flex items-center gap-3 flex-wrap" style={{ fontFamily: "'Open Sans', system-ui, sans-serif" }}>
-         <span className="text-xs text-muted-foreground font-medium">Classe de risque :</span>
+         <span className="text-xs text-muted-foreground font-medium">Niveau de contamination :</span>
          {RISK.map((r, i) => (
            <span
              key={i}
@@ -1334,9 +1297,8 @@ export default function App() {
                </table>
               </div>
 
-<div className="mt-4 pt-4 border-t border-border/50">
-                  <StackedBarChart data={chartData} activeModels={activeModels} />
-                </div>
+              {/* Graphique « risque empilé » retiré à la demande de la tutrice (to-do list, diapo 7).
+                  Le composant StackedBarChart reste défini plus haut si on veut le remettre. */}
           </main>
       </div>
     </div>
