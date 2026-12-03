@@ -14,6 +14,33 @@ const RISK = [
   { label: "Très fort", bg: "#fee2e2", text: "#b91c1c", border: "#fca5a5", dot: "#ef4444" },
 ];
 
+// ─── Niveaux de contamination ────────────────────────────────────────────────
+// Libellés de la plateforme COMPILE (Nul, Faible, Moyen, Fort, Pas de donnée).
+// Couleurs : palette pastel de la première version du tableau (Figma) pour les
+// 4 niveaux ; gris pour « Pas de donnée ».
+type NiveauId = "nul" | "faible" | "moyen" | "fort" | "nd";
+type Niveau = { label: string; fond: string; texte: string; bordure: string; point: string };
+const NIVEAUX: Record<NiveauId, Niveau> = {
+  nul:    { label: "Nul",           fond: "#f1f5f9", texte: "#64748b", bordure: "#cbd5e1", point: "#94a3b8" },
+  faible: { label: "Faible",        fond: "#dcfce7", texte: "#15803d", bordure: "#86efac", point: "#22c55e" },
+  moyen:  { label: "Moyen",         fond: "#fef9c3", texte: "#a16207", bordure: "#fde047", point: "#eab308" },
+  fort:   { label: "Fort",          fond: "#ffedd5", texte: "#c2410c", bordure: "#fdba74", point: "#f97316" },
+  nd:     { label: "Pas de donnée", fond: "#C8C8C8", texte: "#374151", bordure: "#b4b4b4", point: "#6b7280" },
+};
+const ORDRE_NIVEAUX: NiveauId[] = ["nul", "faible", "moyen", "fort", "nd"];
+
+// Correspondance code du modèle → niveau affiché. SEULE table à modifier si besoin.
+// 0, 1, 2, 3 : comme sur la carte de la plateforme.
+// 4 : À FAIRE VALIDER PAR MARTA. Le tableau affichait 4 = « Très fort » et, dans
+// les données, le code 4 correspond aux jours les plus pluvieux (ROSSI) : il est
+// donc affiché « Fort ». La carte de la plateforme, elle, affiche 4 en « Nul ».
+const CODE_VERS_NIVEAU: Record<number, NiveauId> = { 0: "nul", 1: "faible", 2: "moyen", 3: "fort", 4: "fort" };
+
+function niveauDe(code?: number | null) {
+  const id = code == null ? "nd" : CODE_VERS_NIVEAU[code] ?? "nd";
+  return NIVEAUX[id];
+}
+
 // ─── Rain (pluie) color scale ─────────────────────────────────────────────────
 // White → blue → violet (very strong). Reference points are placed at equal
 // distance along the gradient; values in between are interpolated.
@@ -147,50 +174,45 @@ const REGION_LABELS: Record<string, string> = {
 };
 const regionLabel = (r: string): string => REGION_LABELS[r] ?? r;
 
+// ─── Région affichée ─────────────────────────────────────────────────────────
+// Par défaut, seule la Nouvelle-Aquitaine (33) est affichée et il n'y a plus de
+// sélecteur de région. Les données de Charentes restent dans riskData.json :
+// une autre région reste accessible par un lien explicite (?region=16, ou
+// ?commune=<une commune de Charentes>), pour ne casser aucune intégration existante.
+const REGION_PAR_DEFAUT = "33";
+const URL_PARAMS = new URLSearchParams(window.location.search);
+const COMMUNE_URL = LOCATIONS.find(l => l.name === URL_PARAMS.get("commune"));
+const REGION_DEMANDEE = URL_PARAMS.get("region") ?? COMMUNE_URL?.region ?? REGION_PAR_DEFAUT;
+const REGION_AFFICHEE = LOCATIONS.some(l => l.region === REGION_DEMANDEE) ? REGION_DEMANDEE : REGION_PAR_DEFAUT;
+const LOCATIONS_AFFICHEES = LOCATIONS.filter(l => l.region === REGION_AFFICHEE);
+
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
-function RiskCell({ level, showLabel = false, isToday = false }: { level?: number; showLabel?: boolean; isToday?: boolean }) {
-  if (level == null) {
-    return (
-      <td className="border border-border/30 p-1.5 text-center transition-colors">
-        <span className="text-[10px] text-muted-foreground font-medium">N/A</span>
-      </td>
-    );
-  }
-  const r = RISK[level];
+function RiskCell({ level }: { level?: number; showLabel?: boolean; isToday?: boolean }) {
+  const n = niveauDe(level);
   return (
     <td
-      className="border border-border/30 p-1.5 text-center transition-colors"
-      style={{ backgroundColor: r.bg }}
+      className="border border-border/30 px-1.5 py-4 text-center transition-colors"
+      style={{ backgroundColor: n.fond }}
+      title={level == null ? n.label : `${n.label} (code ${level})`}
     >
-      <div className="flex flex-col items-center gap-0.5">
-        <span
-          className="font-semibold text-sm leading-none"
-          style={{ color: r.text, fontFamily: "var(--font-mono)" }}
-        > 
-          {level}
-        </span>
-        {showLabel && (
-          <span className="text-[10px] leading-none" style={{ color: r.text }}>
-            {r.label}
-          </span>
-        )}
-      </div>
+      <span className="text-xs font-semibold leading-none" style={{ color: n.texte }}>
+        {level == null ? "–" : n.label}
+      </span>
     </td>
   );
 }
 
-function RiskBadge({ level, size = "md" }: { level: number; size?: "sm" | "md" | "lg" }) {
-  const r = RISK[level];
-  if (!r) return null;
+function RiskBadge({ level, size = "md" }: { level?: number | null; size?: "sm" | "md" | "lg" }) {
+  const n = niveauDe(level);
   const sizeClass = size === "sm" ? "text-[10px] px-1.5 py-0.5" : size === "lg" ? "text-sm px-3 py-1.5 font-semibold" : "text-xs px-2 py-0.5";
   return (
     <span
       className={`inline-flex items-center gap-1 rounded font-medium leading-none border ${sizeClass}`}
-      style={{ backgroundColor: r.bg, color: r.text, borderColor: r.border }}
+      style={{ backgroundColor: n.fond, color: n.texte, borderColor: n.bordure }}
     >
-      <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ backgroundColor: r.dot }} />
-      {r.label}
+      <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ backgroundColor: n.point }} />
+      {n.label}
     </span>
   );
 }
@@ -769,38 +791,13 @@ const boxW = 130;
 export default function App() {
   const [activeModels, setActiveModels] = useState<Set<string>>(new Set(MODELS.map(m => m.id)));
   const [hypothesis, setHypothesis] = useState<"h1" | "h2" | "h3">("h2");
-  const [location, setLocation] = useState(() => {
-    const params = new URLSearchParams(window.location.search);
-    const region = params.get("region");
-    if (region) {
-      const regionLocs = LOCATIONS.filter(l => l.region === region);
-      if (regionLocs.length > 0) return regionLocs[0];
-    }
-    const commune = params.get("commune");
-    if (commune) {
-      const loc = LOCATIONS.find(l => l.name === commune);
-      if (loc) return loc;
-    }
-    return LOCATIONS[0];
-  });
+  // Commune de départ : celle du lien (?commune=) si elle est dans la région affichée,
+  // sinon la première commune de la région affichée.
+  const [location, setLocation] = useState(() =>
+    COMMUNE_URL && COMMUNE_URL.region === REGION_AFFICHEE ? COMMUNE_URL : LOCATIONS_AFFICHEES[0],
+  );
   const [locationOpen, setLocationOpen] = useState(false);
-  const [regionOpen, setRegionOpen] = useState(false);
-  const SORTED_REGIONS = [...new Set(LOCATIONS.map(l => l.region).filter(Boolean))].sort((a, b) => Number(a) - Number(b));
-  const urlParams = new URLSearchParams(window.location.search);
-  const urlRegion = urlParams.get("region");
-  const [regionFilter, setRegionFilter] = useState<string | null>(() => {
-    if (urlRegion) return urlRegion;
-    const commune = urlParams.get("commune");
-    if (commune) {
-      const loc = LOCATIONS.find(l => l.name === commune);
-      if (loc) return loc.region;
-    }
-    return SORTED_REGIONS[0] ?? null;
-  });
-  const regionLocked = urlRegion !== null;
-  const filteredLocations = regionFilter
-    ? LOCATIONS.filter(l => l.region === regionFilter)
-    : LOCATIONS;
+  const filteredLocations = LOCATIONS_AFFICHEES;
 
   const [pastDays, setPastDays] = useState(21);
   const [futureDays, setFutureDays] = useState(14);
@@ -899,7 +896,9 @@ export default function App() {
       el.scrollLeft = 0;
       return;
     }
-    const todayPos = STICKY_COL_W + todayIdx * TABLE_COL_W;
+    // Position réelle de la colonne « auj. » (les colonnes s'élargissent pour remplir la page)
+    const thAuj = el.querySelector<HTMLElement>('th[data-today="true"]');
+    const todayPos = thAuj ? thAuj.offsetLeft : STICKY_COL_W + todayIdx * TABLE_COL_W;
     el.scrollLeft = Math.max(0, Math.min(todayPos, el.scrollWidth - el.clientWidth));
   }, [visibleSerials, visibleRange, TODAY_INDEX]);
 
@@ -932,7 +931,7 @@ export default function App() {
               className="text-xl font-semibold tracking-tight leading-none"
               style={{ fontFamily: "var(--font-display)", color: "#1c2b1c" }}
             >
-              Comparaison des modèles
+              Niveau de contamination
             </h1>
           </div>
         </div>
@@ -975,31 +974,7 @@ export default function App() {
           )}
         </div>
 
-        {/* Region filter - hidden when locked via URL ?region= */}
-        {!regionLocked && (
-          <div className="relative" onClick={e => e.stopPropagation()}>
-            <button
-              onClick={() => setRegionOpen(v => !v)}
-              className="flex items-center gap-2 border border-border rounded-md px-3 py-1.5 text-sm bg-background hover:border-primary/50 transition-colors"
-            >
-              <span className="font-medium">{regionFilter ? regionLabel(regionFilter) : 'Région'}</span>
-              <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
-            </button>
-            {regionOpen && (
-              <div className="absolute top-full left-0 mt-1 z-30 bg-card border border-border rounded-lg shadow-xl min-w-32 py-1 max-h-64 overflow-y-auto">
-                {SORTED_REGIONS.map(r => (
-                  <button
-                    key={r}
-                    onClick={() => { setRegionFilter(r); setRegionOpen(false); }}
-                    className={"w-full text-left px-4 py-2 text-sm hover:bg-secondary transition-colors " + (regionFilter === r ? 'text-primary font-semibold' : '')}
-                  >
-                    <span>{regionLabel(r)}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
+        {/* Région : plus de sélecteur, une seule région affichée (voir REGION_PAR_DEFAUT) */}
 
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-xs text-muted-foreground mr-1">Modèles :</span>
@@ -1069,20 +1044,15 @@ export default function App() {
 
 {/* ── Risk legend ── */}
        <div className="px-6 py-2.5 border-b border-border bg-background flex items-center gap-3 flex-wrap" style={{ fontFamily: "'Open Sans', system-ui, sans-serif" }}>
-         <span className="text-xs text-muted-foreground font-medium">Classe de risque :</span>
-         {RISK.map((r, i) => (
+         <span className="text-xs text-muted-foreground font-medium">Niveau de contamination :</span>
+         {ORDRE_NIVEAUX.map(id => (
            <span
-             key={i}
+             key={id}
              className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded border font-medium"
-             style={{ backgroundColor: r.bg, color: r.text, borderColor: r.border }}
+             style={{ backgroundColor: NIVEAUX[id].fond, color: NIVEAUX[id].texte, borderColor: NIVEAUX[id].bordure }}
            >
-             <span
-               className="w-4 h-4 rounded flex items-center justify-center text-[10px] font-bold"
-               style={{ backgroundColor: r.dot + "33", color: r.text }}
-             >
-               {i}
-             </span>
-             {r.label}
+             <span className="w-2 h-2 rounded-full" style={{ backgroundColor: NIVEAUX[id].point }} />
+             {NIVEAUX[id].label}
            </span>
           ))}
         </div>
@@ -1172,45 +1142,28 @@ export default function App() {
               </div>
               {currentRisk.map(m => {
             const active = activeModels.has(m.id);
-            const r = m.today != null ? RISK[m.today] : undefined;
-            const tr = m.tomorrow != null ? RISK[m.tomorrow] : undefined;
+            const n = niveauDe(m.today);
             return (
               <div
                 key={m.id}
                 onClick={() => toggleModel(m.id)}
                 className={`flex-shrink-0 rounded-lg border p-3.5 cursor-pointer transition-all select-none ${
-                  active ? "border-border shadow-sm" : "opacity-35"
+                  active ? "shadow-sm" : "opacity-35"
                 }`}
-                style={{ backgroundColor: active ? (r ? r.bg : "#f1f5f9") : "#f8f8f8", borderColor: active ? (r ? r.border : "#cbd5e1") : "#e5e7eb" }}
+                style={{ backgroundColor: active ? n.fond : "#f8f8f8", borderColor: active ? n.bordure : "#e5e7eb" }}
               >
                 <div className="flex items-center gap-2 mb-2.5">
                   <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: m.color }} />
                   <span className="text-xs font-semibold text-foreground/70">{m.name}</span>
                 </div>
                 <div className="flex items-end gap-2">
-                  {m.today != null ? (
-                    <>
-                      <span
-                        className="text-4xl font-bold leading-none tabular-nums"
-                        style={{ color: r.text, fontFamily: "var(--font-numbers)" }}
-                      >
-                        {m.today}
-                      </span>
-                      <span className="text-xs font-medium pb-0.5" style={{ color: r.text }}>
-                        {r.label}
-                      </span>
-                    </>
-                  ) : (
-                    <span className="text-xl font-semibold text-muted-foreground">N/A</span>
-                  )}
+                  <span className="text-2xl font-bold leading-none" style={{ color: n.texte }}>
+                    {n.label}
+                  </span>
                 </div>
                 <div className="mt-2 text-xs text-muted-foreground flex items-center gap-1">
                   <span>Demain :</span>
-                  {m.tomorrow != null ? (
-                    <RiskBadge level={m.tomorrow} size="sm" />
-                  ) : (
-                    <span className="text-[10px] text-muted-foreground">N/A</span>
-                  )}
+                  <RiskBadge level={m.tomorrow} size="sm" />
                 </div>
               </div>
             );
@@ -1230,7 +1183,7 @@ export default function App() {
 
               {/* ── Heatmap ── */}
               <div ref={tableScrollRef} className="overflow-x-auto w-full">
-              <table className="border-collapse text-sm">
+              <table className="border-collapse text-sm w-full">
                 <thead>
                   <tr>
                     <th
@@ -1246,11 +1199,12 @@ export default function App() {
                       return (
                         <th
                           key={i}
+                          data-today={isToday ? "true" : undefined}
                           className={`py-2 px-1 text-center border-b border-border/40 ${isToday ? "border-b-2 border-b-primary bg-neutral-100 rounded-t-md" : ""}`}
-                          style={{ minWidth: "52px", width: "52px" }}
+                          style={{ minWidth: "52px" }}
                         >
                           <div
-                            className={`text-[10px] leading-tight ${isToday ? "text-primary font-bold" : "text-muted-foreground"}`}
+                            className={`text-[11px] leading-tight ${isToday ? "text-primary font-bold" : "text-muted-foreground"}`}
                             style={{ fontFamily: "var(--font-sans)" }}
                           >
                             {format(d, "d MMM", { locale: fr })}
@@ -1270,7 +1224,7 @@ export default function App() {
                   {/* Meteo row */}
                   <tr>
                     <td
-                      className="py-2 pr-4 text-xs font-semibold sticky left-0 bg-background z-10 border-r border-border whitespace-nowrap"
+                      className="py-2 pr-4 text-sm font-semibold sticky left-0 bg-background z-10 border-r border-border whitespace-nowrap"
                     >
                       <div className="flex items-center gap-1.5">
                         <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: "#64748b" }} />
@@ -1287,7 +1241,7 @@ export default function App() {
                         return (
                           <td
                             key={serial}
-                            className={`border border-border/30 p-1.5 text-center transition-colors ${isTodayCell ? "border-t-2 border-t-primary" : ""}`}
+                            className={`border border-border/30 px-1.5 py-4 text-center transition-colors ${isTodayCell ? "border-t-2 border-t-primary" : ""}`}
                             style={{ backgroundColor: bg }}
                           >
                             <div className="flex flex-col items-center gap-0.5">
@@ -1306,7 +1260,7 @@ export default function App() {
                   {MODELS.filter(m => activeModels.has(m.id)).map(m => (
                     <tr key={m.id}>
                       <td
-                        className="py-2 pr-4 text-xs font-semibold sticky left-0 bg-background z-10 border-r border-border whitespace-nowrap"
+                        className="py-2 pr-4 text-sm font-semibold sticky left-0 bg-background z-10 border-r border-border whitespace-nowrap"
                         style={{ color: m.color }}
                       >
                         <div className="flex items-center gap-1.5">
@@ -1334,9 +1288,8 @@ export default function App() {
                </table>
               </div>
 
-<div className="mt-4 pt-4 border-t border-border/50">
-                  <StackedBarChart data={chartData} activeModels={activeModels} />
-                </div>
+              {/* Graphique « risque empilé » retiré à la demande de la tutrice (to-do list, diapo 7).
+                  Le composant StackedBarChart reste défini plus haut si on veut le remettre. */}
           </main>
       </div>
     </div>
