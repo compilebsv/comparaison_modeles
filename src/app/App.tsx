@@ -15,26 +15,25 @@ const RISK = [
 ];
 
 // ─── Niveaux de contamination ────────────────────────────────────────────────
-// Libellés de la plateforme COMPILE (Nul, Faible, Moyen, Fort, Pas de donnée).
-// Couleurs : palette pastel de la première version du tableau (Figma) pour les
-// 4 niveaux ; gris pour « Pas de donnée ».
+// Libellés et couleurs de la carte camembert de la plateforme COMPILE
+// (Null vert, Faible jaune, Moyen orange, Fort rouge, Pas de donnée gris).
 type NiveauId = "nul" | "faible" | "moyen" | "fort" | "nd";
 type Niveau = { label: string; fond: string; texte: string; bordure: string; point: string };
 const NIVEAUX: Record<NiveauId, Niveau> = {
-  nul:    { label: "Nul",           fond: "#f1f5f9", texte: "#64748b", bordure: "#cbd5e1", point: "#94a3b8" },
-  faible: { label: "Faible",        fond: "#dcfce7", texte: "#15803d", bordure: "#86efac", point: "#22c55e" },
-  moyen:  { label: "Moyen",         fond: "#fef9c3", texte: "#a16207", bordure: "#fde047", point: "#eab308" },
-  fort:   { label: "Fort",          fond: "#ffedd5", texte: "#c2410c", bordure: "#fdba74", point: "#f97316" },
-  nd:     { label: "Pas de donnée", fond: "#C8C8C8", texte: "#374151", bordure: "#b4b4b4", point: "#6b7280" },
+  nul:    { label: "Nul",           fond: "#3BED00", texte: "#1f2937", bordure: "#3BED00", point: "#3BED00" },
+  faible: { label: "Faible",        fond: "#FCE303", texte: "#1f2937", bordure: "#FCE303", point: "#FCE303" },
+  moyen:  { label: "Moyen",         fond: "#FFB029", texte: "#1f2937", bordure: "#FFB029", point: "#FFB029" },
+  fort:   { label: "Fort",          fond: "#FF0808", texte: "#1f2937", bordure: "#FF0808", point: "#FF0808" },
+  nd:     { label: "Pas de donnée", fond: "#C8C8C8", texte: "#1f2937", bordure: "#C8C8C8", point: "#C8C8C8" },
 };
 const ORDRE_NIVEAUX: NiveauId[] = ["nul", "faible", "moyen", "fort", "nd"];
 
 // Correspondance code du modèle → niveau affiché. SEULE table à modifier si besoin.
-// 0, 1, 2, 3 : comme sur la carte de la plateforme.
-// 4 : À FAIRE VALIDER PAR MARTA. Le tableau affichait 4 = « Très fort » et, dans
-// les données, le code 4 correspond aux jours les plus pluvieux (ROSSI) : il est
-// donc affiché « Fort ». La carte de la plateforme, elle, affiche 4 en « Nul ».
-const CODE_VERS_NIVEAU: Record<number, NiveauId> = { 0: "nul", 1: "faible", 2: "moyen", 3: "fort", 4: "fort" };
+// Les fichiers du tableau (data/risque_modele_*.csv) codent les niveaux de 1 à 4,
+// alors que les couches de la plateforme (ex. risque_modele_16) les codent de 0 à 3 :
+// mêmes niveaux décalés d'un cran (ROSSI = 1 sur 99 % des jours ici, = 0 sur 94 %
+// des lignes dans la couche). Donc 1 = Nul, 2 = Faible, 3 = Moyen, 4 = Fort.
+const CODE_VERS_NIVEAU: Record<number, NiveauId> = { 0: "nul", 1: "nul", 2: "faible", 3: "moyen", 4: "fort" };
 
 function niveauDe(code?: number | null) {
   const id = code == null ? "nd" : CODE_VERS_NIVEAU[code] ?? "nd";
@@ -208,10 +207,10 @@ function RiskBadge({ level, size = "md" }: { level?: number | null; size?: "sm" 
   const sizeClass = size === "sm" ? "text-[10px] px-1.5 py-0.5" : size === "lg" ? "text-sm px-3 py-1.5 font-semibold" : "text-xs px-2 py-0.5";
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded font-medium leading-none border ${sizeClass}`}
-      style={{ backgroundColor: n.fond, color: n.texte, borderColor: n.bordure }}
+      className={`inline-flex items-center gap-1 rounded font-medium leading-none ${sizeClass}`}
+      style={{ color: n.texte }}
     >
-      <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ backgroundColor: n.point }} />
+      <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: n.point }} />
       {n.label}
     </span>
   );
@@ -839,10 +838,14 @@ export default function App() {
 
   // Current risk per model for the selected location & hypothesis (actual today)
   const todaySerial = DATES[TODAY_INDEX];
-  const tomorrowSerial = DATES[Math.min(DATES.length - 1, TODAY_INDEX + 1)];
+  // « Demain » = le jour qui suit « Aujourd'hui » dans les données. S'il n'existe pas
+  // (les données s'arrêtent avant), on affiche « Pas de donnée » au lieu de répéter le dernier jour.
+  const tomorrowSerial = TODAY_INDEX + 1 < DATES.length ? DATES[TODAY_INDEX + 1] : undefined;
+  const dateAujourdhui = excelSerialToDate(Number(todaySerial));
+  const donneesAnciennes = Math.abs(dateAujourdhui.getTime() - Date.now()) > 36 * 3600 * 1000;
   const currentRisk = MODELS.map(m => {
     const day = communeData[todaySerial];
-    const nextDay = communeData[tomorrowSerial];
+    const nextDay = tomorrowSerial ? communeData[tomorrowSerial] : undefined;
     const todayValue = day?.[m.id as keyof CommuneDay]?.[hypothesis] as number | undefined;
     const tomorrowValue = nextDay?.[m.id as keyof CommuneDay]?.[hypothesis] as number | undefined;
     return { ...m, today: todayValue, tomorrow: tomorrowValue };
@@ -850,7 +853,7 @@ export default function App() {
 
   const currentPluie = useMemo(() => {
     const day = communeData[todaySerial];
-    const nextDay = communeData[tomorrowSerial];
+    const nextDay = tomorrowSerial ? communeData[tomorrowSerial] : undefined;
     const todayPluie = day?.pluie?.[hypothesis] as number | undefined;
     const tomorrowPluie = nextDay?.pluie?.[hypothesis] as number | undefined;
     return { today: todayPluie, tomorrow: tomorrowPluie };
@@ -1048,10 +1051,10 @@ export default function App() {
          {ORDRE_NIVEAUX.map(id => (
            <span
              key={id}
-             className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded border font-medium"
-             style={{ backgroundColor: NIVEAUX[id].fond, color: NIVEAUX[id].texte, borderColor: NIVEAUX[id].bordure }}
+             className="inline-flex items-center gap-1.5 text-xs px-1.5 py-1 font-medium"
+             style={{ color: NIVEAUX[id].texte }}
            >
-             <span className="w-2 h-2 rounded-full" style={{ backgroundColor: NIVEAUX[id].point }} />
+             <span className="w-3.5 h-3.5 rounded-full" style={{ backgroundColor: NIVEAUX[id].point }} />
              {NIVEAUX[id].label}
            </span>
           ))}
@@ -1087,6 +1090,12 @@ export default function App() {
             <p className="text-xs text-muted-foreground mt-0.5">
               {location.name} • {HYPOTHESES.find(h => h.id === hypothesis)?.label}
             </p>
+            {donneesAnciennes && (
+              <p className="text-xs font-semibold mt-1.5 px-2 py-1 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                Données disponibles jusqu'au {format(excelSerialToDate(Number(DATES[DATES.length - 1])), "d MMMM yyyy", { locale: fr })} :
+                « aujourd'hui » = {format(dateAujourdhui, "d MMMM", { locale: fr })}
+              </p>
+            )}
           </div>
 
               <div className="mt-2 pt-2 border-t border-border/50">
@@ -1150,7 +1159,7 @@ export default function App() {
                 className={`flex-shrink-0 rounded-lg border p-3.5 cursor-pointer transition-all select-none ${
                   active ? "shadow-sm" : "opacity-35"
                 }`}
-                style={{ backgroundColor: active ? n.fond : "#f8f8f8", borderColor: active ? n.bordure : "#e5e7eb" }}
+                style={{ backgroundColor: active ? n.fond + "40" : "#f8f8f8", borderColor: active ? n.bordure : "#e5e7eb" }}
               >
                 <div className="flex items-center gap-2 mb-2.5">
                   <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: m.color }} />
