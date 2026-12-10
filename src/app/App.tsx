@@ -29,11 +29,12 @@ const NIVEAUX: Record<NiveauId, Niveau> = {
 const ORDRE_NIVEAUX: NiveauId[] = ["nul", "faible", "moyen", "fort", "nd"];
 
 // Correspondance code du modèle → niveau affiché. SEULE table à modifier si besoin.
-// Les fichiers du tableau (data/risque_modele_*.csv) codent les niveaux de 1 à 4,
-// alors que les couches de la plateforme (ex. risque_modele_16) les codent de 0 à 3 :
-// mêmes niveaux décalés d'un cran (ROSSI = 1 sur 99 % des jours ici, = 0 sur 94 %
-// des lignes dans la couche). Donc 1 = Nul, 2 = Faible, 3 = Moyen, 4 = Fort.
-const CODE_VERS_NIVEAU: Record<number, NiveauId> = { 0: "nul", 1: "nul", 2: "faible", 3: "moyen", 4: "fort" };
+// Codes des fichiers du tableau (data/risque_modele_*.csv), identiques à ceux des
+// couches de la plateforme (ex. risque_modele_16) : 0 = Nul, 1 = Faible, 2 = Moyen, 3 = Fort.
+// (Les anciens fichiers de septembre 2026 étaient décalés d'un cran, de 1 à 4 ; depuis la
+// remise en route de la mise à jour le 10/12/2026, ils sont de 0 à 3.)
+// 4 ne devrait plus apparaître : affiché « Fort » par sécurité.
+const CODE_VERS_NIVEAU: Record<number, NiveauId> = { 0: "nul", 1: "faible", 2: "moyen", 3: "fort", 4: "fort" };
 
 function niveauDe(code?: number | null) {
   const id = code == null ? "nd" : CODE_VERS_NIVEAU[code] ?? "nd";
@@ -803,14 +804,13 @@ export default function App() {
 
   const communeData = DATA_BY_COMMUNE[location.name] ?? {};
 
-  // "Today" = the dataset date closest to the actual current date (Paris)
+  // « Aujourd'hui » = la dernière date des données qui n'est pas après aujourd'hui.
+  // (Avant : la date la plus proche, ce qui faisait passer à demain dès midi.)
   const TODAY_INDEX = useMemo(() => {
-    const now = new Date();
+    const now = Date.now();
     let best = 0;
-    let bestDiff = Infinity;
     DATES.forEach((serial, i) => {
-      const diff = Math.abs(excelSerialToDate(Number(serial)).getTime() - now.getTime());
-      if (diff < bestDiff) { bestDiff = diff; best = i; }
+      if (excelSerialToDate(Number(serial)).getTime() <= now) best = i;
     });
     return best;
   }, []);
